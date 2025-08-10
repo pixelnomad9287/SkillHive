@@ -1,0 +1,572 @@
+# Step-by-Step Setup Guide: Cloudflare Pages + Supabase
+
+## Prerequisites
+
+- Node.js 18+ installed
+- Git installed
+- GitHub account
+- Cloudflare account (free)
+- Supabase account (free)
+
+---
+
+## Phase 1: Supabase Database Setup
+
+### Step 1: Create Supabase Project
+
+1. **Sign up for Supabase**
+   - Go to [supabase.com](https://supabase.com)
+   - Click "Start your project" 
+   - Sign in with GitHub (recommended)
+
+2. **Create New Project**
+   - Click "New Project"
+   - **Organization**: Select your personal organization
+   - **Project Name**: `hk-freelance-platform`
+   - **Database Password**: Generate a secure password (save this!)
+   - **Region**: `Southeast Asia (Singapore)` (closest to Hong Kong)
+   - Click "Create new project"
+   - Wait 2-3 minutes for setup to complete
+
+### Step 2: Create Database Schema
+
+1. **Open SQL Editor**
+   - In your Supabase dashboard, click "SQL Editor" in the sidebar
+   - Click "New Query"
+
+2. **Run Database Setup Script**
+   ```sql
+   -- Enable necessary extensions
+   CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+   -- Create users table
+   CREATE TABLE public.users (
+     id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+     email VARCHAR(255) UNIQUE NOT NULL,
+     full_name VARCHAR(255),
+     user_type VARCHAR(50) CHECK (user_type IN ('client', 'freelancer')),
+     company_name VARCHAR(255),
+     skills TEXT[],
+     hourly_rate INTEGER,
+     bio_en TEXT,
+     bio_zh TEXT,
+     rating DECIMAL(3,2) DEFAULT 0,
+     projects_completed INTEGER DEFAULT 0,
+     jobs_posted INTEGER DEFAULT 0,
+     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+   );
+
+   -- Create jobs table
+   CREATE TABLE public.jobs (
+     id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+     client_id UUID REFERENCES public.users(id) ON DELETE CASCADE,
+     title_en VARCHAR(255) NOT NULL,
+     title_zh VARCHAR(255),
+     description_en TEXT NOT NULL,
+     description_zh TEXT,
+     category VARCHAR(100) NOT NULL,
+     budget INTEGER NOT NULL,
+     deadline DATE,
+     status VARCHAR(50) DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'completed', 'cancelled')),
+     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+   );
+
+   -- Create applications table
+   CREATE TABLE public.applications (
+     id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+     job_id UUID REFERENCES public.jobs(id) ON DELETE CASCADE,
+     freelancer_id UUID REFERENCES public.users(id) ON DELETE CASCADE,
+     proposal TEXT NOT NULL,
+     status VARCHAR(50) DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected')),
+     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+   );
+
+   -- Create messages table
+   CREATE TABLE public.messages (
+     id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+     from_user_id UUID REFERENCES public.users(id) ON DELETE CASCADE,
+     to_user_id UUID REFERENCES public.users(id) ON DELETE CASCADE,
+     job_id UUID REFERENCES public.jobs(id) ON DELETE CASCADE,
+     content TEXT NOT NULL,
+     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+   );
+
+   -- Create reviews table
+   CREATE TABLE public.reviews (
+     id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+     reviewer_id UUID REFERENCES public.users(id) ON DELETE CASCADE,
+     reviewee_id UUID REFERENCES public.users(id) ON DELETE CASCADE,
+     job_id UUID REFERENCES public.jobs(id) ON DELETE CASCADE,
+     rating INTEGER CHECK (rating >= 1 AND rating <= 5),
+     comment TEXT,
+     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+   );
+
+   -- Enable Row Level Security
+   ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE public.jobs ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE public.applications ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE public.messages ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE public.reviews ENABLE ROW LEVEL SECURITY;
+
+   -- Create RLS policies
+   -- Users can read all user profiles but only update their own
+   CREATE POLICY "Users can view all profiles" ON public.users
+     FOR SELECT USING (true);
+
+   CREATE POLICY "Users can update own profile" ON public.users
+     FOR UPDATE USING (auth.uid() = id);
+
+   CREATE POLICY "Users can insert their own profile" ON public.users
+     FOR INSERT WITH CHECK (auth.uid() = id);
+
+   -- Jobs policies
+   CREATE POLICY "Anyone can view jobs" ON public.jobs
+     FOR SELECT USING (true);
+
+   CREATE POLICY "Clients can create jobs" ON public.jobs
+     FOR INSERT WITH CHECK (
+       auth.uid() = client_id AND 
+       EXISTS (SELECT 1 FROM public.users WHERE id = auth.uid() AND user_type = 'client')
+     );
+
+   CREATE POLICY "Clients can update their own jobs" ON public.jobs
+     FOR UPDATE USING (auth.uid() = client_id);
+
+   -- Applications policies
+   CREATE POLICY "Anyone can view applications" ON public.applications
+     FOR SELECT USING (true);
+
+   CREATE POLICY "Freelancers can create applications" ON public.applications
+     FOR INSERT WITH CHECK (
+       auth.uid() = freelancer_id AND 
+       EXISTS (SELECT 1 FROM public.users WHERE id = auth.uid() AND user_type = 'freelancer')
+     );
+
+   -- Messages policies
+   CREATE POLICY "Users can view their own messages" ON public.messages
+     FOR SELECT USING (auth.uid() = from_user_id OR auth.uid() = to_user_id);
+
+   CREATE POLICY "Users can send messages" ON public.messages
+     FOR INSERT WITH CHECK (auth.uid() = from_user_id);
+
+   -- Reviews policies
+   CREATE POLICY "Anyone can view reviews" ON public.reviews
+     FOR SELECT USING (true);
+
+   CREATE POLICY "Users can create reviews" ON public.reviews
+     FOR INSERT WITH CHECK (auth.uid() = reviewer_id);
+   ```
+
+3. **Click "RUN" to execute the script**
+
+### Step 3: Insert Sample Data
+
+1. **Add Sample Categories and Users**
+   ```sql
+   -- Insert sample users (you'll replace these with real auth users later)
+   INSERT INTO public.users (id, email, full_name, user_type, company_name, bio_en, bio_zh, rating, projects_completed, jobs_posted) VALUES
+   ('550e8400-e29b-41d4-a716-446655440001', 'client@techsolutions.hk', 'Tech Solutions HK', 'client', 'Tech Solutions Hong Kong Limited', 'Leading technology company specializing in digital transformation for SMEs.', 'é ˜å…ˆçš„ç§‘æŠ€å…¬å¸ï¼Œå°ˆé–€ç‚ºä¸­å°ä¼æ¥­æä¾›æ•¸ç¢¼è½‰åž‹æœå‹™ã€‚', 4.8, 0, 15),
+   ('550e8400-e29b-41d4-a716-446655440002', 'alice.wong@example.com', 'Alice Wong', 'freelancer', NULL, 'Professional web designer with 8+ years experience serving clients across Asia-Pacific region.', 'å°ˆæ¥­ç¶²é è¨­è¨ˆå¸«ï¼Œæ“æœ‰8å¹´ä»¥ä¸Šç‚ºäºžå¤ªåœ°å€å®¢æˆ¶æœå‹™çš„ç¶“é©—ã€‚', 4.9, 127, 0);
+
+   -- Insert sample jobs
+   INSERT INTO public.jobs (id, client_id, title_en, title_zh, description_en, description_zh, category, budget, deadline) VALUES
+   ('660e8400-e29b-41d4-a716-446655440001', '550e8400-e29b-41d4-a716-446655440001', 'E-commerce Website Design', 'é›»å­å•†å‹™ç¶²ç«™è¨­è¨ˆ', 'Looking for a talented web designer to create a modern e-commerce website for fashion retail business in Hong Kong.', 'å°‹æ‰¾æ‰è¯æ©«æº¢çš„ç¶²é è¨­è¨ˆå¸«ï¼Œç‚ºé¦™æ¸¯æ™‚è£é›¶å”®æ¥­å‹™å‰µå»ºç¾ä»£é›»å­å•†å‹™ç¶²ç«™ã€‚', 'web_dev', 50000, '2025-09-15'),
+   ('660e8400-e29b-41d4-a716-446655440002', '550e8400-e29b-41d4-a716-446655440001', 'Social Media Marketing Campaign', 'ç¤¾äº¤åª’é«”ç‡ŸéŠ·æ´»å‹•', 'Need experienced digital marketer to run Instagram and Facebook campaigns for local restaurant chain.', 'éœ€è¦ç¶“é©—è±å¯Œçš„æ•¸ç¢¼ç‡ŸéŠ·äººå“¡ç‚ºç•¶åœ°é€£éŽ–é¤å»³é‹ç‡ŸInstagramå’ŒFacebookæ´»å‹•ã€‚', 'marketing', 25000, '2025-08-30');
+   ```
+
+### Step 4: Enable Authentication
+
+1. **Configure Auth Settings**
+   - Click "Authentication" in sidebar
+   - Go to "Settings" tab
+   - **Site URL**: `http://localhost:3000` (for development)
+   - **Additional Redirect URLs**: Add your future Cloudflare Pages domain later
+   - Enable "Email" provider
+   - Save settings
+
+2. **Get API Keys**
+   - Click "Settings" > "API"
+   - Copy your `Project URL` and `anon public` key
+   - Keep these safe - you'll need them next!
+
+---
+
+## Phase 2: Update Your Application Code
+
+### Step 1: Download and Setup Local Project
+
+1. **Create Local Project**
+   ```bash
+   mkdir hk-freelance-platform
+   cd hk-freelance-platform
+   git init
+   ```
+
+2. **Copy Application Files**
+   - Copy the HTML, CSS, and JS files from the generated application
+   - Create this file structure:
+   ```
+   hk-freelance-platform/
+   â”œâ”€â”€ index.html
+   â”œâ”€â”€ style.css
+   â”œâ”€â”€ app.js
+   â”œâ”€â”€ package.json
+   â””â”€â”€ .env.local
+   ```
+
+3. **Create package.json**
+   ```json
+   {
+     "name": "hk-freelance-platform",
+     "version": "1.0.0",
+     "description": "Hong Kong Bilingual Freelance Matching Platform",
+     "main": "index.html",
+     "scripts": {
+       "dev": "npx serve .",
+       "build": "echo 'Static site - no build needed'",
+       "deploy": "wrangler pages deploy ."
+     },
+     "dependencies": {
+       "@supabase/supabase-js": "^2.45.0"
+     },
+     "devDependencies": {
+       "serve": "^14.2.0",
+       "wrangler": "^3.78.0"
+     }
+   }
+   ```
+
+4. **Install Dependencies**
+   ```bash
+   npm install
+   ```
+
+### Step 2: Create Environment Configuration
+
+1. **Create .env.local file**
+   ```bash
+   # Replace with your actual Supabase credentials
+   VITE_SUPABASE_URL=https://your-project-id.supabase.co
+   VITE_SUPABASE_ANON_KEY=your-anon-key-here
+   ```
+
+2. **Add to .gitignore**
+   ```
+   .env.local
+   .env
+   node_modules/
+   dist/
+   .cache/
+   ```
+
+### Step 3: Update Application Code for Supabase
+
+1. **Create supabase.js file**
+   ```javascript
+   // supabase.js
+   import { createClient } from '@supabase/supabase-js'
+
+   const supabaseUrl = 'https://your-project-id.supabase.co'
+   const supabaseKey = 'your-anon-key-here'
+
+   export const supabase = createClient(supabaseUrl, supabaseKey)
+
+   // Helper functions for the app
+   export const auth = {
+     async signUp(email, password, userData) {
+       const { data, error } = await supabase.auth.signUp({
+         email,
+         password,
+         options: {
+           data: userData
+         }
+       })
+       return { data, error }
+     },
+
+     async signIn(email, password) {
+       const { data, error } = await supabase.auth.signInWithPassword({
+         email,
+         password
+       })
+       return { data, error }
+     },
+
+     async signOut() {
+       const { error } = await supabase.auth.signOut()
+       return { error }
+     },
+
+     async getUser() {
+       const { data: { user } } = await supabase.auth.getUser()
+       return user
+     }
+   }
+
+   export const database = {
+     // Jobs
+     async getJobs(filters = {}) {
+       let query = supabase
+         .from('jobs')
+         .select(`
+           *,
+           client:users!jobs_client_id_fkey(*)
+         `)
+         .order('created_at', { ascending: false })
+
+       if (filters.category && filters.category !== 'all') {
+         query = query.eq('category', filters.category)
+       }
+
+       if (filters.search) {
+         query = query.or(`title_en.ilike.%${filters.search}%,title_zh.ilike.%${filters.search}%`)
+       }
+
+       const { data, error } = await query
+       return { data, error }
+     },
+
+     async createJob(jobData) {
+       const { data, error } = await supabase
+         .from('jobs')
+         .insert([jobData])
+         .select()
+       return { data, error }
+     },
+
+     // Users
+     async getUsers(type = null) {
+       let query = supabase
+         .from('users')
+         .select('*')
+         .order('created_at', { ascending: false })
+
+       if (type) {
+         query = query.eq('user_type', type)
+       }
+
+       const { data, error } = await query
+       return { data, error }
+     },
+
+     async createUser(userData) {
+       const { data, error } = await supabase
+         .from('users')
+         .insert([userData])
+         .select()
+       return { data, error }
+     },
+
+     async updateUser(id, userData) {
+       const { data, error } = await supabase
+         .from('users')
+         .update(userData)
+         .eq('id', id)
+         .select()
+       return { data, error }
+     },
+
+     // Applications
+     async createApplication(applicationData) {
+       const { data, error } = await supabase
+         .from('applications')
+         .insert([applicationData])
+         .select()
+       return { data, error }
+     },
+
+     async getApplicationsForJob(jobId) {
+       const { data, error } = await supabase
+         .from('applications')
+         .select(`
+           *,
+           freelancer:users!applications_freelancer_id_fkey(*)
+         `)
+         .eq('job_id', jobId)
+       return { data, error }
+     }
+   }
+   ```
+
+2. **Update index.html to include Supabase**
+   ```html
+   <!DOCTYPE html>
+   <html lang="en" data-lang="en">
+   <head>
+       <meta charset="UTF-8">
+       <meta name="viewport" content="width=device-width, initial-scale=1.0">
+       <title data-i18n="site_title">HK Freelance Hub</title>
+       <link rel="stylesheet" href="style.css">
+       <link rel="preconnect" href="https://fonts.googleapis.com">
+       <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+       <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+   </head>
+   <body>
+       <!-- Your existing HTML content -->
+       
+       <!-- Load Supabase first, then your app -->
+       <script type="module">
+           import { supabase, auth, database } from './supabase.js';
+           // Make available globally for the main app
+           window.supabase = supabase;
+           window.auth = auth;
+           window.database = database;
+       </script>
+       <script src="app.js"></script>
+   </body>
+   </html>
+   ```
+
+3. **Update app.js to use Supabase**
+   - Replace the in-memory data storage with Supabase calls
+   - Update authentication functions
+   - Update CRUD operations
+
+---
+
+## Phase 3: Deploy to Cloudflare Pages
+
+### Step 1: Prepare for Deployment
+
+1. **Install Wrangler CLI**
+   ```bash
+   npm install -g wrangler
+   ```
+
+2. **Login to Cloudflare**
+   ```bash
+   wrangler login
+   ```
+
+3. **Update Environment Variables for Production**
+   - Create production environment config
+   - You'll add these in Cloudflare dashboard
+
+### Step 2: Deploy Application
+
+1. **Create Cloudflare Pages Project**
+   ```bash
+   wrangler pages project create hk-freelance-platform
+   ```
+
+2. **Deploy Your Site**
+   ```bash
+   wrangler pages deploy . --project-name=hk-freelance-platform
+   ```
+
+3. **Set Environment Variables**
+   - Go to Cloudflare Dashboard
+   - Workers & Pages > hk-freelance-platform > Settings
+   - Environment Variables section
+   - Add:
+     - `VITE_SUPABASE_URL`: your Supabase URL
+     - `VITE_SUPABASE_ANON_KEY`: your Supabase anon key
+
+### Step 3: Connect to GitHub (Optional but Recommended)
+
+1. **Push to GitHub**
+   ```bash
+   git add .
+   git commit -m "Initial commit"
+   git branch -M main
+   git remote add origin https://github.com/yourusername/hk-freelance-platform.git
+   git push -u origin main
+   ```
+
+2. **Connect Cloudflare to GitHub**
+   - In Cloudflare Pages dashboard
+   - Connect to Git repository
+   - Select your repository
+   - Build settings:
+     - **Build command**: `npm run build`
+     - **Build output directory**: `/`
+     - **Root directory**: `/`
+
+---
+
+## Phase 4: Final Configuration
+
+### Step 1: Update Supabase Authentication Settings
+
+1. **Add Cloudflare Pages URL**
+   - In Supabase Dashboard > Authentication > Settings
+   - **Site URL**: `https://hk-freelance-platform.pages.dev`
+   - **Additional Redirect URLs**: Add your custom domain if you have one
+
+### Step 2: Test Your Application
+
+1. **Test Locally**
+   ```bash
+   npm run dev
+   ```
+   - Visit `http://localhost:3000`
+   - Test registration, login, job posting, applications
+
+2. **Test Production**
+   - Visit your Cloudflare Pages URL
+   - Test all functionality
+   - Check browser console for any errors
+
+### Step 3: Custom Domain (Optional)
+
+1. **Add Custom Domain in Cloudflare Pages**
+   - Pages > hk-freelance-platform > Custom domains
+   - Add your domain
+   - Update DNS records as instructed
+
+2. **Update Supabase Settings**
+   - Add custom domain to redirect URLs
+   - Update site URL if needed
+
+---
+
+## Troubleshooting Common Issues
+
+### Environment Variables Not Working
+- Ensure variables start with `VITE_` for client-side access
+- Redeploy after adding environment variables
+- Check browser network tab for API calls
+
+### Authentication Issues
+- Verify Supabase redirect URLs match your domain
+- Check if RLS policies are correctly configured
+- Ensure user registration creates database records
+
+### Database Connection Issues
+- Verify Supabase URL and key are correct
+- Check if database is accessible (not paused)
+- Review RLS policies if queries return empty
+
+### Deployment Issues
+- Ensure all files are committed to Git
+- Check build logs in Cloudflare Pages
+- Verify build command and output directory
+
+---
+
+## Cost Monitoring
+
+### Free Tier Limits
+- **Supabase**: 500MB database, 2 projects
+- **Cloudflare Pages**: Unlimited bandwidth, 500 builds/month
+
+### Usage Monitoring
+- Monitor database size in Supabase dashboard
+- Track bandwidth usage in Cloudflare analytics
+- Set up billing alerts before hitting limits
+
+---
+
+## Next Steps
+
+1. **Add Real Content**: Replace sample data with real job categories
+2. **Enhance Features**: Add file uploads, advanced search, email notifications  
+3. **Mobile App**: Consider React Native with same Supabase backend
+4. **Analytics**: Add Google Analytics or Cloudflare Web Analytics
+5. **SEO**: Add meta tags, sitemap, structured data for better Hong Kong search visibility
+
+Your Hong Kong freelance platform is now live with a scalable, cost-effective architecture that can grow with your user base!

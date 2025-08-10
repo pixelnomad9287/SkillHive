@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+  <title>SkillHive</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!---- Header (shortened) ---->
+  <header class="header">
+    <div class="container header__content">
+      <h1 class="brand-title" data-page="home">SkillHive</h1>
+      <nav id="publicNav" class="header__nav">
+        <a data-page="home"        class="nav-link">Home</a>
+        <a data-page="jobs"        class="nav-link">Jobs</a>
+        <a data-page="freelancers" class="nav-link">Freelancers</a>
+      </nav>
+      <div class="header__actions">
+        <button id="langToggle"  class="btn btn--sm btn--outline"><span id="currentLang">EN</span></button>
+        <div id="authButtons">
+          <button data-action="login"    class="btn btn--sm btn--outline">Login</button>
+          <button data-action="register" class="btn btn--sm btn--primary">Register</button>
+        </div>
+        <div id="userMenu" class="user-menu hidden">
+          <button data-action="logout" class="btn btn--sm btn--outline">Logout</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!---- Pages ---->
+  <main class="main">
+    <section id="homePage"        class="page active"><h2>Featured Jobs</h2><div id="featuredJobs" class="jobs-grid"></div></section>
+    <section id="jobsPage"        class="page"><h2>All Jobs</h2><div id="jobsList" class="jobs-grid"></div></section>
+    <section id="freelancersPage" class="page"><h2>Freelancers</h2><div id="freelancersList" class="jobs-grid"></div></section>
+    <section id="profilePage"     class="page"><h2>My Profile</h2><div id="profileContent"></div></section>
+  </main>
+
+  <!---- Simple modals ---->
+  <div id="loginModal"     class="modal hidden"><div class="modal__content">
+    <h3>Login</h3>
+    <form id="loginForm"><input name="email" placeholder="Email"/><input name="password" type="password" placeholder="Password"/><button class="btn btn--primary">Login</button></form>
+    <button class="modal__close" onclick="this.parentNode.parentNode.classList.add('hidden')">×</button>
+  </div></div>
+
+  <div id="registerModal"  class="modal hidden"><div class="modal__content">
+    <h3>Register</h3>
+    <form id="registerForm">
+      <input   name="name"     placeholder="Full Name" />
+      <input   name="email"    placeholder="Email" />
+      <input   name="password" type="password" placeholder="Password" />
+      <select  name="userType"><option value="client">Client</option><option value="freelancer">Freelancer</option></select>
+      <button class="btn btn--primary">Create account</button>
+    </form>
+    <button class="modal__close" onclick="this.parentNode.parentNode.classList.add('hidden')">×</button>
+  </div></div>
+
+  <!---- Scripts ---->
+  <script type="module" src="supabase.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
